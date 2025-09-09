@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { FaPenFancy, FaUsers, FaLock, FaArrowRight } from "react-icons/fa";
 import { NavLink } from "react-router-dom";
+import { Typewriter } from "react-simple-typewriter";
 
 export default function HomePage() {
   return (
@@ -13,18 +14,29 @@ export default function HomePage() {
           transition={{ duration: 0.7 }}
           className="text-5xl md:text-6xl font-extrabold mt-11"
         >
-          Welcome to <span className="text-yellow-400">BlogContent</span>
+          Welcome to{" "}
+          <span className="text-yellow-400">
+            <Typewriter
+           words={["BlogContent", "Blogging", "Inspire Readers"]}
+              loop={0}             // 0 = infinite loop
+              cursor
+              cursorStyle="_"
+              typeSpeed={120}
+              deleteSpeed={60}
+              delaySpeed={1500}
+            />
+          </span>
         </motion.h1>
+
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.5 }}
           className="text-lg md:text-xl max-w-2xl mb-8 mt-8 text-gray-200"
         >
-          A modern platform where <span className="text-yellow-300">Authors</span> share,
-          <span className="text-yellow-300"> Readers</span> explore, and
-          <span className="text-yellow-300"> Admins</span> manage content beautifully.
+          A modern platform where Authors share, Readers explore, and Admins manage content beautifully.
         </motion.p>
+
         <motion.div whileHover={{ scale: 1.05 }}>
           <NavLink
             to="/register"
@@ -80,9 +92,6 @@ export default function HomePage() {
           </motion.div>
         </div>
       </section>
-
-
-
     </div>
   );
 }

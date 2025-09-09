@@ -1,66 +1,84 @@
 import UserService from "../services/user.services.js";
 import { sendOTPEmail } from "../../../../helpers/email.helper.js";
+import User from "../models/user.model.js";    
+import Blog from "../../blogs/models/blog.model.js";
 
+// Cookie settings for user authentication
 const cookieOptions = {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    maxAge: 24 * 60 * 60 * 1000,
+    maxAge: 24 * 60 * 60 * 1000, // 1 day
 };
 
 class UserController {
 
-    // Register Users
+    // Register a new user
     static async registerUser(req, res) {
         try {
-            const { username, email, password, confirm_password, roles, avatar } = req.body;
+            const { username, email, password, confirm_password, roles } = req.body;
+
+            // Check if required fields are provided
             if (!username || !email || !password || !confirm_password) {
                 return res.status(400).json({ error: "All fields are required" });
             }
+
+            // Check if passwords match
             if (password !== confirm_password) {
                 return res.status(400).json({ error: "Passwords do not match" });
             }
 
-            const { user, otp } = await UserService.registerUserService({
+            // Avatar storage from GridFS (if uploaded)
+            const avatarId = req.file ? req.file.id : null;
+
+            const user = await UserService.registerUserService({
                 username,
                 email,
                 password,
                 roles,
-                avatar,
+                avatar: avatarId,  // Store the file ID from GridFS
             });
 
-            try {
-                const info = await sendOTPEmail(email, otp);
-                return res.status(201).json({
-                    message: "✅ User registered successfully",
-                    user,
-                    otp, // remove in production
-                    previewURL: info ? info.previewURL || null : null,
-                });
-            } catch (mailErr) {
-                return res.status(201).json({
-                    message: "✅ User registered (email failed)",
-                    user,
-                    otp,
-                    emailError: mailErr.message,
-                });
-            }
+            console.log("📩 OTP for user:", email, "is", user.otp);
+
+            return res.status(201).json({
+                message: "✅ User registered successfully",
+                user,
+                otp: user.otp, // For testing purposes
+            });
         } catch (err) {
             return res.status(500).json({ error: err.message });
         }
     }
 
-    // Get All Users
+    // Get all users
     static async getUsers(req, res) {
         try {
             const users = await UserService.getAllUsersService();
-            return res.status(200).json(users);
+            return res.status(200).json({ users });
         } catch (err) {
             return res.status(500).json({ error: err.message });
         }
     }
 
-    // Verify OTP
+    // Get a specific user by ID
+    static getUserById = async (req, res) => {
+        try {
+            const userId = req.params.id;
+            const user = await UserService.getUserByIdService(userId);
+
+            if (!user) {
+                return res.status(404).json({ success: false, error: "User not found" });
+            }
+
+            res.json({ success: true, user });
+        } catch (err) {
+            console.error("❌ Error fetching user by ID:", err);
+            res.status(500).json({ success: false, error: "Failed to fetch user" });
+        }
+    };
+
+    // Verify OTP for email verification
     static async verifyOTP(req, res) {
         try {
             const { email, otp } = req.body;
@@ -79,7 +97,7 @@ class UserController {
         }
     }
 
-    // Login User
+    // Login user and return token
     static async login(req, res) {
         try {
             const { email, password } = req.body;
@@ -89,27 +107,39 @@ class UserController {
 
             const { token, user } = await UserService.loginService({ email, password });
 
+            if (!user) {
+                return res.status(401).json({ error: "Invalid credentials" });
+            }
+
+            // Ensure roles array exists
+            const userRoles = Array.isArray(user.roles) && user.roles.length ? user.roles : ["Reader"];
+
             res.cookie(process.env.COOKIE_NAME || "token", token, cookieOptions);
 
             return res.status(200).json({
                 token,
                 message: "✅ Logged in successfully",
-                user,
+                user: {
+                    id: user._id,
+                    username: user.username,
+                    email: user.email,
+                    roles: userRoles, // Send roles array to frontend
+                },
             });
         } catch (err) {
-            return res.status(401).json({ error: err.message });
+            return res.status(401).json({ error: err.message || "Invalid credentials" });
         }
     }
 
-    // Logout User
+    // Logout user by clearing the token cookie
     static async logout(req, res) {
         try {
             const { message } = await UserService.logoutService();
 
             res.clearCookie(process.env.COOKIE_NAME || "token", {
                 httpOnly: true,
-                secure: process.env.NODE_ENV === "production",
-                sameSite: "strict",
+                secure: false,
+                sameSite: "lax",
             });
 
             return res.status(200).json({ message });
@@ -118,7 +148,7 @@ class UserController {
         }
     }
 
-    // Resend OTP
+    // Resend OTP to the user
     static async resendOTP(req, res) {
         try {
             const { email } = req.body;
@@ -126,7 +156,7 @@ class UserController {
 
             return res.status(200).json({
                 message: "OTP resent successfully",
-                otp: data.otp, // remove in production
+                otp: data.otp, // Remove in production
                 attemptsLeft: data.attemptsLeft,
                 previewURL: data.previewURL
             });
@@ -135,7 +165,7 @@ class UserController {
         }
     }
 
-    // Change Password - (Old to New)
+    // Change user password
     static async changePassword(req, res) {
         try {
             const { oldPassword, newPassword } = req.body;
@@ -151,18 +181,22 @@ class UserController {
         }
     }
 
-    // Request Password Reset to OTP
+    // Request password reset via OTP
     static async requestPasswordReset(req, res) {
         try {
             const { email } = req.body;
-            const result = await UserService.requestPasswordReset(email);
-            return res.status(200).json(result);
-        } catch (err) {
-            return res.status(400).json({ error: err.message });
+            const response = await UserService.requestPasswordReset(email);
+
+            console.log("✅ Password reset service response:", response);
+
+            return res.status(200).json(response);
+        } catch (error) {
+            console.error("❌ requestPasswordReset error:", error.message);
+            return res.status(500).json({ error: error.message });
         }
     }
 
-    // Reset Password with OTP
+    // Reset password with OTP
     static async resetPasswordWithOTP(req, res) {
         try {
             const { email, otp, newPassword } = req.body;
@@ -173,76 +207,176 @@ class UserController {
         }
     }
 
-    // Logged In User Profile
+    // Get logged-in user's profile
     static async getLoggedInUser(req, res) {
-    try {
-      const user = await UserService.getUserProfile(req.user.id || req.user._id);
-      return res.status(200).json({
-        message: "✅ User profile fetched successfully",
-        user,
-      });
-    } catch (err) {
-      return res.status(400).json({ error: err.message });
-    }
-  }
-//  update User Profile
-static async updateProfile(req, res) {
-  try {
-    const userId = req.user.id; // from JWT
-    const updateData = req.body;
+        try {
+            if (!req.user?.id) {
+                return res.status(401).json({ error: "Unauthorized: No user in token" });
+            }
 
-    // If roles are included in updateData, allow only Admin to update
-    if (updateData.roles) {
-      if (!req.user.roles.includes("Admin")) {
-        return res.status(403).json({ error: "Only Admin can update roles" });
-      }
+            const user = await UserService.getUserProfile(req.user.id);
+            if (!user) {
+                return res.status(404).json({ error: "User not found in DB" });
+            }
+
+            return res.status(200).json({
+                message: "✅ User profile fetched successfully",
+                user,
+            });
+        } catch (err) {
+            console.error("❌ getLoggedInUser error:", err.message);
+            return res.status(400).json({ error: err.message });
+        }
     }
 
-    const updatedUser = await UserService.updateProfileService(userId, updateData);
+    // Update logged-in user's profile
+    static updateProfile = async (req, res) => {
+        try {
+            const avatarId = req.file ? req.file.id : undefined;
 
-    return res.status(200).json({
-      message: "✅ Profile updated successfully",
-      user: updatedUser,
-    });
-  } catch (err) {
-    return res.status(400).json({ error: err.message });
-  }
-}
+            const updateData = {
+                ...req.body,
+                ...(avatarId && { avatar: avatarId }) // Only add avatar if uploaded
+            };
 
-// Admin-only: Update roles of any user by Admin only.
-static async updateUserRoles(req, res) {
-  try {
-    const adminRoles = req.user.roles; // from JWT
-    if (!adminRoles.includes("Admin")) {
-      return res.status(403).json({ error: "Only Admin can update roles" });
+            const updatedUser = await UserService.updateProfileService({
+                userId: req.user.id,
+                updateData,
+                requesterRoles: req.user.roles,
+            });
+
+            res.json({
+                message: "✅ Profile updated successfully",
+                user: updatedUser,
+            });
+        } catch (error) {
+            console.error("❌ Update Profile Error →", error);
+            res.status(500).json({ message: "❌ Error updating profile", error });
+        }
+    };
+
+    // Admin Update: Update user by Admin
+    static updateUser = async (req, res) => {
+        try {
+            const updatedUser = await UserService.updateUser(req.params.id, req.body);
+            if (!updatedUser) {
+                return res.status(404).json({ success: false, message: "User not found" });
+            }
+            res.status(200).json({ success: true, user: updatedUser });
+        } catch (err) {
+            res.status(500).json({ success: false, message: err.message });
+        }
+    };
+
+    // Admin Delete: Delete user by Admin
+    static deleteUser = async (req, res) => {
+        try {
+            const deletedUser = await UserService.deleteUser(req.params.id);
+            if (!deletedUser) {
+                return res.status(404).json({ success: false, message: "User not found" });
+            }
+            res.status(200).json({ success: true, message: "User deleted successfully" });
+        } catch (err) {
+            res.status(500).json({ success: false, message: err.message });
+        }
     }
 
-    const { userId, roles } = req.body;
-    if (!userId || !roles) {
-      return res.status(400).json({ error: "userId and roles are required" });
+    // Dashboard Stats (for Admin)
+    static async getDashboardStats(req, res) {
+        try {
+            const totalUsers = await User.countDocuments();
+            const verifiedUsers = await User.countDocuments({ isVerified: true });
+            const totalBlogs = await Blog.countDocuments();
+            const authors = await User.countDocuments({ roles: "Author" });
+            const readers = await User.countDocuments({ roles: "Reader" });
+
+            console.log("Dashboard Stats:", { totalUsers, verifiedUsers, totalBlogs, authors, readers });
+
+            res.status(200).json({
+                success: true,
+                stats: { totalUsers, verifiedUsers, totalBlogs, authors, readers },
+            });
+        } catch (err) {
+            console.error("Error fetching dashboard stats:", err);
+            res.status(500).json({ success: false, message: err.message });
+        }
     }
 
-    const allowedRoles = ["Admin", "Author", "Reader"];
-    const invalidRoles = roles.filter(role => !allowedRoles.includes(role));
+    // Admin-only: Update roles of any user by Admin
+    static async updateUserRoles(req, res) {
+        try {
+            const adminRoles = req.user.roles;
+            if (!adminRoles.includes("Admin")) {
+                return res.status(403).json({ error: "Only Admin can update roles" });
+            }
 
-    if (invalidRoles.length > 0) {
-      return res.status(400).json({
-        error: `Invalid roles detected: ${invalidRoles.join(", ")}. Allowed roles are Admin, Author, Reader.`,
-      });
+            const { userId, roles } = req.body;
+            if (!userId || !roles) {
+                return res.status(400).json({ error: "userId and roles are required" });
+            }
+
+            const allowedRoles = ["Admin", "Author", "Reader"];
+            const invalidRoles = roles.filter(role => !allowedRoles.includes(role));
+
+            if (invalidRoles.length > 0) {
+                return res.status(400).json({
+                    error: `Invalid roles detected: ${invalidRoles.join(", ")}. Allowed roles are Admin, Author, Reader.`,
+                });
+            }
+
+            const updatedUser = await UserService.updateUserRolesService(userId, roles);
+
+            return res.status(200).json({
+                message: "✅ User roles updated successfully",
+                user: updatedUser,
+            });
+        } catch (err) {
+            return res.status(400).json({ error: err.message });
+        }
     }
-
-    const updatedUser = await UserService.updateUserRolesService(userId, roles);
-
-    return res.status(200).json({
-      message: "✅ User roles updated successfully",
-      user: updatedUser,
-    });
-  } catch (err) {
-    return res.status(400).json({ error: err.message });
-  }
-}
-
 
 }
 
 export default UserController;
+
+
+
+
+
+
+
+
+
+// All Methods Are Present:
+
+// User Registration (registerUser)
+
+// Get Users (getUsers)
+
+// Get User By ID (getUserById)
+
+// Verify OTP (verifyOTP)
+
+// Login (login)
+
+// Logout (logout)
+
+// Resend OTP (resendOTP)
+
+// Change Password (changePassword)
+
+// Request Password Reset (requestPasswordReset)
+
+// Reset Password with OTP (resetPasswordWithOTP)
+
+// Get Logged-In User (getLoggedInUser)
+
+// Update User Profile (updateProfile)
+
+// Update User (updateUser)
+
+// Delete User (deleteUser)
+
+// Dashboard Stats (getDashboardStats)
+
+// Update User Roles (Admin) (updateUserRoles)

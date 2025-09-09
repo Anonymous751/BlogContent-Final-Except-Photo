@@ -1,71 +1,77 @@
-// src/sharedComponents/Navbar.component.jsx
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
-import { menuConfig } from "../utils/menu.config";
-import { FaUser, FaPlus, FaUsers, FaBlog, FaChevronDown } from "react-icons/fa";
+import { NavLink, useNavigate } from "react-router-dom";
+import { menuConfig } from "../utils/menu.config"; 
+import { FaChevronDown, FaSignOutAlt } from "react-icons/fa";
+import { motion } from "framer-motion";
+import { useAuth } from "../context/auth.context";
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const navigate = useNavigate();
 
-  const role = "Guest"; // Guest / Reader / Author / Admin
-  const roleLinks = menuConfig[role] || [];
+  const { user, logout } = useAuth();
+  const isGuest = !user;
+  const role = user?.role || "Guest";
+  const roleLinks = !isGuest ? menuConfig[role] || [] : [];
 
   const fixedLinks = [
     { name: "Home", path: "/" },
-    { name: "About", path: "/about-Page" },
+    { name: "About", path: "/about-page" },
     { name: "Services", path: "/service-page" },
     { name: "Contact", path: "/contact-page" },
   ];
 
-  const iconMap = {
-    Profile: <FaUser className="inline-block mr-1" />,
-    "Create Blog": <FaPlus className="inline-block mr-1" />,
-    Users: <FaUsers className="inline-block mr-1" />,
-    Blogs: <FaBlog className="inline-block mr-1" />,
+  const handleLogout = () => {
+    logout();
+    navigate("/");
   };
 
   return (
-    <nav className="bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg fixed w-full z-50">
-      <div className="container mx-auto px-16 py-4 flex items-center justify-between">
+    <nav className="bg-gradient-to-r from-indigo-700 to-purple-700 shadow-md fixed w-full z-50 p-2">
+      <div className="container mx-auto px-4 md:px-10 py-3 flex items-center justify-between text-sm">
         {/* Logo */}
-        <div className="text-3xl font-bold text-white tracking-wide">BlogContent</div>
+        <div className="text-lg font-bold text-yellow-300">BlogContent</div>
 
         {/* Desktop Links */}
-        <ul className="hidden md:flex gap-8 items-center text-white font-medium">
+        <ul className="hidden md:flex gap-6 items-center font-medium text-white">
           {fixedLinks.map((link) => (
-            <li key={link.path} className="relative group">
+            <li key={link.path}>
               <NavLink
                 to={link.path}
                 className={({ isActive }) =>
-                  `transition-all duration-300 ${
-                    isActive ? "text-yellow-300 font-extrabold" : "text-white hover:text-pink-300"
+                  `px-2 py-1 transition ${
+                    isActive
+                      ? "text-yellow-300 border-b-2 border-yellow-300 font-semibold"
+                      : "hover:text-pink-300"
                   }`
                 }
               >
                 {link.name}
-                <span className="block max-w-0 group-hover:max-w-full h-0.5 bg-yellow-300 rounded transition-all duration-300 mt-1"></span>
               </NavLink>
             </li>
           ))}
         </ul>
 
-        {/* Right side: Role-based links or Account dropdown */}
-        <div className="hidden md:flex items-center gap-4 relative">
-          {role === "Guest" ? (
-            <div className="relative">
-              <button
-                onClick={() => setAccountOpen(!accountOpen)}
-                className="flex items-center gap-1 bg-white text-indigo-700 px-4 py-2 rounded-md shadow hover:bg-yellow-200 transition-all"
-              >
-                Account <FaChevronDown />
+        {/* Right Side */}
+        <div className="hidden md:flex items-center gap-4">
+          {isGuest ? (
+            <div
+              className="relative"
+              onMouseEnter={() => setAccountOpen(true)}
+              onMouseLeave={() => setAccountOpen(false)}
+            >
+              <button className="flex items-center gap-1 bg-white text-indigo-700 px-3 py-2 rounded-md font-medium hover:bg-yellow-200 transition">
+                Account
+                <FaChevronDown className="text-xs font-bold" />
               </button>
+
               {accountOpen && (
-                <ul className="absolute right-0 mt-2 bg-white rounded-md shadow-lg w-36 py-1 text-gray-700">
+                <ul className="absolute right-0 mt-1 bg-white rounded-md shadow-md w-32 py-1 text-xs font-medium text-gray-700">
                   <li>
                     <NavLink
                       to="/login"
-                      className="block px-4 py-2 hover:bg-indigo-100 hover:text-indigo-700 rounded transition-colors"
+                      className="block px-3 py-1 hover:bg-indigo-100"
                     >
                       Login
                     </NavLink>
@@ -73,7 +79,7 @@ export default function Navbar() {
                   <li>
                     <NavLink
                       to="/register"
-                      className="block px-4 py-2 hover:bg-indigo-100 hover:text-indigo-700 rounded transition-colors"
+                      className="block px-3 py-1 hover:bg-indigo-100"
                     >
                       Register
                     </NavLink>
@@ -82,97 +88,41 @@ export default function Navbar() {
               )}
             </div>
           ) : (
-            roleLinks.map((link) => (
-              <NavLink
-                key={link.path}
-                to={link.path}
-                className={({ isActive }) =>
-                  `flex items-center gap-1 px-3 py-2 rounded-md transition-all duration-300 ${
-                    isActive
-                      ? "bg-yellow-400 text-indigo-900 scale-105"
-                      : "hover:bg-teal-300 hover:text-indigo-900 text-white"
-                  }`
-                }
+            <>
+              {roleLinks.map((link) => (
+                <NavLink
+                  key={link.path}
+                  to={link.path}
+                  className={({ isActive }) =>
+                    `px-3 py-1 rounded-md transition ${
+                      isActive
+                        ? "bg-yellow-300 text-indigo-900 font-semibold"
+                        : "hover:bg-teal-400 hover:text-indigo-900 text-white"
+                    }`
+                  }
+                >
+                  {link.name}
+                </NavLink>
+              ))}
+
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-1 px-3 py-1 rounded-md bg-amber-400 hover:bg-amber-500 text-indigo-600 text-xs font-medium transition"
               >
-                {iconMap[link.name]}
-                {link.name}
-              </NavLink>
-            ))
+                <FaSignOutAlt /> Logout
+              </button>
+            </>
           )}
         </div>
 
         {/* Mobile Hamburger */}
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="md:hidden flex items-center text-white focus:outline-none"
+          className="md:hidden text-white"
         >
-          <svg
-            className="w-6 h-6"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            {isOpen ? (
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            ) : (
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M4 6h16M4 12h16M4 18h16"
-              />
-            )}
-          </svg>
+          ☰
         </button>
       </div>
-
-      {/* Mobile Menu */}
-      {isOpen && (
-        <ul className="md:hidden bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-3 space-y-2 text-white">
-          {[...fixedLinks, ...roleLinks].map((link) => (
-            <li key={link.path}>
-              <NavLink
-                to={link.path}
-                className={({ isActive }) =>
-                  `block px-3 py-2 rounded-md transition-all duration-300 ${
-                    isActive
-                      ? "bg-yellow-400 text-indigo-900 scale-105"
-                      : "hover:bg-teal-300 hover:text-indigo-900 text-white"
-                  }`
-                }
-              >
-                {iconMap[link.name]}
-                {link.name}
-              </NavLink>
-            </li>
-          ))}
-          {role === "Guest" && (
-            <>
-              <li>
-                <NavLink
-                  to="/login"
-                  className="block px-3 py-2 rounded-md hover:bg-indigo-100 hover:text-indigo-700 transition-all"
-                >
-                  Login
-                </NavLink>
-              </li>
-              <li>
-                <NavLink
-                  to="/register"
-                  className="block px-3 py-2 rounded-md hover:bg-indigo-100 hover:text-indigo-700 transition-all"
-                >
-                  Register
-                </NavLink>
-              </li>
-            </>
-          )}
-        </ul>
-      )}
     </nav>
   );
 }
